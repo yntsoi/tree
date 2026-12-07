@@ -1,0 +1,1934 @@
+<!DOCTYPE html>
+<html lang="zh-HK">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>《守株待兔》勤勞的小農夫 - 眼動儀及iPad互動遊戲</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@500;700;900&display=swap');
+
+    :root {
+      --img-scale: 1;
+      --stage-bg: linear-gradient(180deg, #FFFDF5 0%, #F0F7E6 100%);
+      --stage-text: #1e293b;
+      --accent-ring: #f59e0b;
+    }
+
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+
+    body {
+      font-family: 'Noto Sans TC', system-ui, -apple-system, sans-serif;
+      margin: 0;
+      padding: 0;
+      background: var(--stage-bg);
+      color: var(--stage-text);
+      overflow: hidden;
+      touch-action: manipulation;
+      transition: background 0.3s ease, color 0.3s ease;
+    }
+
+    /* 遊戲主舞台背景（支援預設田園漸層及任何自訂純色） */
+    .game-stage {
+      background: var(--stage-bg);
+      color: var(--stage-text);
+      transition: background 0.3s ease, color 0.3s ease;
+    }
+
+    /* 深色背景自動高對比文字與卡片邊框適配 */
+    body.dark-bg #gameHeader {
+      background-color: rgba(15, 23, 42, 0.95);
+      border-bottom-color: #facc15;
+    }
+
+    body.dark-bg #questionText {
+      color: #fef08a;
+    }
+
+    body.dark-bg .gaze-target {
+      box-shadow: 0 0 0 4px rgba(250, 204, 21, 0.55), 0 18px 32px rgba(0, 0, 0, 0.55);
+    }
+
+    /* 獨立尺寸縮放器：透過 calc(基準尺寸 * var(--img-scale)) 控制寬高，避免被動畫 transform 覆蓋 */
+    .visual-scaler-hero {
+      width: calc(220px * var(--img-scale));
+      height: calc(130px * var(--img-scale));
+      max-width: 88vw;
+      max-height: 36vh;
+      transition: width 0.2s ease, height 0.2s ease;
+    }
+
+    .visual-scaler-card {
+      width: calc(250px * var(--img-scale));
+      height: calc(250px * var(--img-scale));
+      max-width: 84vw;
+      max-height: 56vh;
+      transition: width 0.2s ease, height 0.2s ease;
+    }
+
+    .visual-scaler-duo {
+      width: calc(220px * var(--img-scale));
+      height: calc(220px * var(--img-scale));
+      max-width: 42vw;
+      max-height: 52vh;
+      transition: width 0.2s ease, height 0.2s ease;
+    }
+
+    .visual-scaler-plot {
+      width: calc(175px * var(--img-scale));
+      height: calc(175px * var(--img-scale));
+      max-width: 42vw;
+      max-height: 34vh;
+      transition: width 0.2s ease, height 0.2s ease;
+    }
+
+    .visual-scaler-trophy {
+      width: calc(160px * var(--img-scale));
+      height: calc(160px * var(--img-scale));
+      max-width: 60vw;
+      max-height: 32vh;
+      transition: width 0.2s ease, height 0.2s ease;
+    }
+
+    /* 第 5 關全畫面農田畫布 */
+    #farmlandCanvas {
+      width: 100%;
+      height: 100%;
+      display: block;
+      touch-action: none;
+      cursor: crosshair;
+    }
+
+    /* 所有內部插圖、文字標籤與注視進度環絕不攔截點擊 */
+    .gaze-target svg,
+    .gaze-target span,
+    .gaze-target div,
+    .dwell-ring-overlay {
+      pointer-events: none;
+    }
+
+    /* 互動目標容器 */
+    .gaze-target {
+      position: relative;
+      cursor: pointer;
+      transition: transform 0.22s cubic-bezier(0.34, 1.56, 0.64, 1), box-shadow 0.22s ease;
+      outline: none;
+    }
+
+    .gaze-target:hover,
+    .gaze-target:focus-visible,
+    .gaze-target.switch-focus {
+      transform: scale(1.05);
+      box-shadow: 0 0 0 8px var(--accent-ring), 0 20px 35px rgba(0, 0, 0, 0.22);
+      z-index: 20;
+    }
+
+    /* 眼動儀注視進度環 */
+    .dwell-ring-overlay {
+      position: absolute;
+      inset: -12px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      z-index: 30;
+    }
+
+    .dwell-ring-svg {
+      width: 112px;
+      height: 112px;
+      transform: rotate(-90deg);
+      filter: drop-shadow(0 4px 10px rgba(0, 0, 0, 0.35));
+    }
+
+    .dwell-ring-bg {
+      fill: rgba(15, 23, 42, 0.35);
+      stroke: rgba(255, 255, 255, 0.55);
+      stroke-width: 10;
+    }
+
+    .dwell-ring-progress {
+      fill: none;
+      stroke: #facc15;
+      stroke-width: 10;
+      stroke-linecap: round;
+      stroke-dasharray: 283;
+      stroke-dashoffset: 283;
+      transition: stroke-dashoffset 0.04s linear;
+    }
+
+    /* 教師設定彈窗：關閉時徹底 display: none，開啟時 display: flex 搭配半透明遮罩即時預覽後方變化 */
+    #settings-modal {
+      display: none;
+      position: fixed;
+      inset: 0;
+      background-color: rgba(0, 0, 0, 0.45);
+      z-index: 100;
+      align-items: center;
+      justify-content: center;
+      padding: 1rem;
+    }
+
+    #settings-modal.open {
+      display: flex;
+    }
+
+    /* 動畫效果 */
+    @keyframes floatSlow {
+      0%, 100% { transform: translateY(0px); }
+      50% { transform: translateY(-8px); }
+    }
+
+    @keyframes rabbitHop {
+      0%, 100% { transform: translateY(0) rotate(0deg); }
+      50% { transform: translateY(-14px) rotate(-3deg); }
+    }
+
+    @keyframes shakeGentle {
+      0%, 100% { transform: translateX(0); }
+      20% { transform: translateX(-10px) rotate(-2deg); }
+      40% { transform: translateX(10px) rotate(2deg); }
+      60% { transform: translateX(-8px); }
+      80% { transform: translateX(8px); }
+    }
+
+    @keyframes popIn {
+      0% { transform: scale(0.6); opacity: 0; }
+      75% { transform: scale(1.05); opacity: 1; }
+      100% { transform: scale(1); opacity: 1; }
+    }
+
+    @keyframes pulseGlow {
+      0%, 100% { box-shadow: 0 0 0 0 rgba(250, 204, 21, 0.7); }
+      50% { box-shadow: 0 0 0 16px rgba(250, 204, 21, 0); }
+    }
+
+    @keyframes spinStars {
+      0% { transform: rotate(0deg) scale(0.85); }
+      50% { transform: rotate(180deg) scale(1.15); }
+      100% { transform: rotate(360deg) scale(0.85); }
+    }
+
+    .animate-float { animation: floatSlow 3s ease-in-out infinite; }
+    .animate-hop { animation: rabbitHop 0.95s ease-in-out infinite; }
+    .animate-shake { animation: shakeGentle 0.55s ease-in-out; }
+    .animate-pop { animation: popIn 0.42s cubic-bezier(0.34, 1.56, 0.64, 1) forwards; }
+    .animate-pulse-glow { animation: pulseGlow 2s infinite; }
+    .animate-spin-stars { animation: spinStars 1.4s linear infinite; }
+
+    .speaking-active {
+      animation: pulseGlow 1.1s infinite;
+      border-color: #facc15 !important;
+    }
+  </style>
+</head>
+<body class="h-screen w-screen flex flex-col overflow-hidden">
+
+  <!-- 頂部導覽與題目列 -->
+  <header id="gameHeader" style="display: none;" class="w-full px-3 sm:px-6 py-3 flex items-center justify-between gap-2 bg-white/95 shadow-md z-40 border-b-4 border-amber-400 transition-colors">
+    <!-- 左側關卡進度 -->
+    <div class="flex items-center gap-2 shrink-0">
+      <span id="levelBadge" class="px-3 py-1.5 rounded-2xl bg-emerald-600 text-white font-black text-base sm:text-xl shadow">
+        第 1 關 / 5
+      </span>
+      <div id="progressDots" class="hidden md:flex items-center gap-1.5 ml-1"></div>
+    </div>
+
+    <!-- 中央題目文字 -->
+    <div class="flex-1 text-center px-2">
+      <h1 id="questionText" class="text-lg sm:text-2xl md:text-3xl font-black text-slate-900 leading-snug">
+        載入中...
+      </h1>
+    </div>
+
+    <!-- 右側控制按鈕：重聽題目 + 教師設定 -->
+    <div class="flex items-center gap-2 shrink-0">
+      <button id="replayVoiceBtn" type="button"
+        class="gaze-target flex items-center gap-1.5 px-3 sm:px-5 py-2.5 sm:py-3 rounded-2xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-base sm:text-xl shadow-lg border-4 border-amber-600"
+        aria-label="重聽題目">
+        <span class="text-xl sm:text-2xl">🔊</span>
+        <span>重聽題目</span>
+      </button>
+
+      <button id="openSettingsBtn" type="button"
+        class="p-2.5 sm:p-3 rounded-2xl bg-slate-200 hover:bg-slate-300 text-slate-800 font-bold text-xl sm:text-2xl shadow border-2 border-slate-400 transition cursor-pointer"
+        title="教師設定" aria-label="教師設定">
+        ⚙️
+      </button>
+    </div>
+  </header>
+
+  <!-- 遊戲主舞台 -->
+  <main id="gameStage" class="game-stage relative flex-1 w-full flex flex-col items-center justify-center p-4 overflow-hidden">
+
+    <!-- 開始畫面 -->
+    <section id="startScreen" class="w-full max-w-3xl bg-white/95 rounded-3xl shadow-2xl border-8 border-emerald-500 p-6 sm:p-10 text-center flex flex-col items-center gap-5 animate-pop z-30">
+      <!-- 大樹根與小白兔雙人主圖（支援即時圖片比例縮放） -->
+      <div class="visual-scaler-hero flex items-center justify-center gap-4">
+        <!-- 大樹根 SVG -->
+        <div class="h-full aspect-square bg-amber-100 rounded-full flex items-center justify-center border-4 border-amber-400 shadow-inner p-2">
+          <svg viewBox="0 0 220 200" class="w-full h-full">
+            <ellipse cx="110" cy="172" rx="85" ry="18" fill="#4ade80"/>
+            <path d="M55 165 Q65 110 68 70 L152 70 Q155 110 165 165 Q140 155 125 170 Q110 152 95 170 Q80 155 55 165 Z"
+              fill="#92400e" stroke="#451a03" stroke-width="6" stroke-linejoin="round"/>
+            <ellipse cx="110" cy="70" rx="44" ry="16" fill="#fde68a" stroke="#451a03" stroke-width="5"/>
+            <ellipse cx="110" cy="70" rx="25" ry="8" fill="none" stroke="#b45309" stroke-width="3"/>
+            <path d="M150 115 Q175 95 182 110 Q168 122 150 115 Z" fill="#22c55e" stroke="#14532d" stroke-width="3"/>
+          </svg>
+        </div>
+        <!-- 小白兔 SVG -->
+        <div class="h-full aspect-square bg-sky-100 rounded-full flex items-center justify-center border-4 border-sky-400 shadow-inner animate-hop p-2">
+          <svg viewBox="0 0 120 120" class="w-full h-full">
+            <ellipse cx="44" cy="30" rx="10" ry="24" fill="#ffffff" stroke="#475569" stroke-width="3"/>
+            <ellipse cx="44" cy="32" rx="5" ry="15" fill="#fbcfe8"/>
+            <ellipse cx="76" cy="30" rx="10" ry="24" fill="#ffffff" stroke="#475569" stroke-width="3"/>
+            <ellipse cx="76" cy="32" rx="5" ry="15" fill="#fbcfe8"/>
+            <circle cx="60" cy="70" r="28" fill="#ffffff" stroke="#475569" stroke-width="3"/>
+            <circle cx="50" cy="66" r="4" fill="#0f172a"/>
+            <circle cx="70" cy="66" r="4" fill="#0f172a"/>
+            <ellipse cx="60" cy="74" rx="5" ry="3.5" fill="#f472b6"/>
+            <path d="M53 82 Q60 88 67 82" fill="none" stroke="#475569" stroke-width="3" stroke-linecap="round"/>
+          </svg>
+        </div>
+      </div>
+
+      <div>
+        <span class="inline-block px-4 py-1 rounded-full bg-emerald-100 text-emerald-800 font-bold text-sm sm:text-base mb-2">
+          眼動儀 / iPad / 拍掣無障礙互動故事
+        </span>
+        <h1 class="text-3xl sm:text-5xl font-black text-slate-900 tracking-wide">
+          《守株待兔》勤勞的小農夫
+        </h1>
+        <p class="mt-2 text-lg sm:text-xl text-slate-600 font-bold">
+          按下「開始遊戲」開啟廣東話讀題，一起幫小農夫勤勞耕田！
+        </p>
+      </div>
+
+      <!-- 開始遊戲按鈕 -->
+      <button id="startGameBtn" type="button"
+        class="gaze-target animate-pulse-glow px-10 py-5 rounded-3xl bg-emerald-600 hover:bg-emerald-500 text-white font-black text-2xl sm:text-4xl shadow-xl border-4 border-emerald-800 flex items-center gap-3">
+        <span>▶️</span>
+        <span>開始遊戲</span>
+      </button>
+
+      <!-- 底部教師設定入口 -->
+      <div class="pt-1">
+        <button id="startSettingsBtn" type="button"
+          class="px-5 py-2.5 rounded-2xl bg-slate-100 hover:bg-slate-200 text-slate-800 font-bold text-base sm:text-lg border-2 border-slate-300 cursor-pointer transition">
+          ⚙️ 教師設定
+        </button>
+      </div>
+    </section>
+
+    <!-- 關卡動態內容容器 -->
+    <section id="levelContainer" style="display: none;" class="w-full h-full max-w-6xl flex flex-col items-center justify-center relative z-20"></section>
+
+    <!-- 回饋提示橫幅 -->
+    <div id="feedbackBanner" style="display: none;" class="fixed bottom-6 left-1/2 -translate-x-1/2 z-50 px-6 sm:px-10 py-4 rounded-3xl shadow-2xl border-4 font-black text-xl sm:text-3xl text-center max-w-[92vw] animate-pop pointer-events-none">
+      <span id="feedbackText"></span>
+    </div>
+  </main>
+
+  <!-- 教師設定彈窗（半透明背景，方便即時預覽後方遊戲畫面的圖片大小與背景顏色變化） -->
+  <div id="settings-modal" role="dialog" aria-modal="true" aria-labelledby="settingsModalTitle">
+    <div class="bg-white text-slate-900 w-full max-w-xl rounded-3xl shadow-2xl border-4 border-slate-300 p-5 sm:p-7 max-h-[90vh] overflow-y-auto">
+      <div class="flex items-center justify-between border-b-2 border-slate-200 pb-3 mb-4">
+        <h2 id="settingsModalTitle" class="text-2xl sm:text-3xl font-black flex items-center gap-2 text-slate-900">
+          <span>⚙️</span> 教師設定
+        </h2>
+        <button id="closeSettingsBtn" type="button"
+          class="px-4 py-2 rounded-xl bg-slate-200 hover:bg-slate-300 font-black text-lg text-slate-800 cursor-pointer">
+          ✕ 關閉
+        </button>
+      </div>
+
+      <div class="space-y-4">
+        <!-- 設定 1：選擇關卡 -->
+        <div class="p-4 rounded-2xl bg-indigo-50 border-2 border-indigo-200 space-y-2.5">
+          <div class="flex items-center justify-between">
+            <label class="block font-black text-lg text-slate-800">🎯 1. 選擇關卡（即時跳轉）</label>
+            <button type="button" id="jumpStartBtn"
+              class="px-3 py-1.5 rounded-xl bg-white hover:bg-indigo-100 text-indigo-800 font-bold text-sm border-2 border-indigo-300 cursor-pointer transition">
+              🏠 開始畫面
+            </button>
+          </div>
+          <div class="grid grid-cols-2 sm:grid-cols-5 gap-2">
+            <button type="button" data-jump-level="1" class="level-jump-btn py-2.5 px-2 rounded-xl font-bold border-2 text-center cursor-pointer transition">
+              第 1 關<br><span class="text-xs opacity-85">尋找大樹根</span>
+            </button>
+            <button type="button" data-jump-level="2" class="level-jump-btn py-2.5 px-2 rounded-xl font-bold border-2 text-center cursor-pointer transition">
+              第 2 關<br><span class="text-xs opacity-85">小兔子撞樹</span>
+            </button>
+            <button type="button" data-jump-level="3" class="level-jump-btn py-2.5 px-2 rounded-xl font-bold border-2 text-center cursor-pointer transition">
+              第 3 關<br><span class="text-xs opacity-85">選對工具</span>
+            </button>
+            <button type="button" data-jump-level="4" class="level-jump-btn py-2.5 px-2 rounded-xl font-bold border-2 text-center cursor-pointer transition">
+              第 4 關<br><span class="text-xs opacity-85">勤勞鬆土</span>
+            </button>
+            <button type="button" data-jump-level="5" class="level-jump-btn py-2.5 px-2 rounded-xl font-bold border-2 text-center cursor-pointer transition col-span-2 sm:col-span-1">
+              第 5 關<br><span class="text-xs opacity-85">田地挖土</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- 設定 2：眼動注視時間（秒數） -->
+        <div class="p-4 rounded-2xl bg-sky-50 border-2 border-sky-200 flex items-center justify-between gap-3">
+          <div>
+            <label for="dwellSecondsInput" class="block font-black text-lg text-slate-800">⏱️ 2. 眼動注視時間（秒數）</label>
+            <span class="text-xs font-bold text-slate-600">輸入 0.3 至 10.0 秒（預設 1.5 秒）</span>
+          </div>
+          <div class="flex items-center gap-1.5 shrink-0">
+            <input id="dwellSecondsInput" type="number" min="0.3" max="10.0" step="0.1" value="1.5"
+              class="w-24 px-3 py-2 rounded-xl border-2 border-sky-400 bg-white text-center font-black text-xl text-sky-900 focus:outline-none focus:ring-4 focus:ring-sky-300" />
+            <span class="font-black text-slate-700">秒</span>
+          </div>
+        </div>
+
+        <!-- 設定 3：關卡目標次數（第 4 關鬆土格數） -->
+        <div class="p-4 rounded-2xl bg-emerald-50 border-2 border-emerald-200 flex items-center justify-between gap-3">
+          <div>
+            <label for="targetPlotsInput" class="block font-black text-lg text-slate-800">🌱 3. 第 4 關鬆土目標格數</label>
+            <span class="text-xs font-bold text-slate-600">輸入 1 至 8 格（預設 3 格，即時套用）</span>
+          </div>
+          <div class="flex items-center gap-1.5 shrink-0">
+            <input id="targetPlotsInput" type="number" min="1" max="8" step="1" value="3"
+              class="w-24 px-3 py-2 rounded-xl border-2 border-emerald-400 bg-white text-center font-black text-xl text-emerald-900 focus:outline-none focus:ring-4 focus:ring-emerald-300" />
+            <span class="font-black text-slate-700">格</span>
+          </div>
+        </div>
+
+        <!-- 設定 4：圖片大小設定（%） -->
+        <div class="p-4 rounded-2xl bg-amber-50 border-2 border-amber-200 flex items-center justify-between gap-3">
+          <div>
+            <label for="imageScaleInput" class="block font-black text-lg text-slate-800">🖼️ 4. 圖片大小設定（%）</label>
+            <span class="text-xs font-bold text-slate-600">輸入 50 至 200 %（預設 100%，即時放大縮小）</span>
+          </div>
+          <div class="flex items-center gap-1.5 shrink-0">
+            <input id="imageScaleInput" type="number" min="50" max="200" step="5" value="100"
+              class="w-24 px-3 py-2 rounded-xl border-2 border-amber-400 bg-white text-center font-black text-xl text-amber-900 focus:outline-none focus:ring-4 focus:ring-amber-300" />
+            <span class="font-black text-slate-700">%</span>
+          </div>
+        </div>
+
+        <!-- 設定 5：第 5 關挖土注視時間（秒數） -->
+        <div class="p-4 rounded-2xl bg-orange-50 border-2 border-orange-200 flex items-center justify-between gap-3">
+          <div>
+            <label for="level5GazeSecondsInput" class="block font-black text-lg text-slate-800">⛏️ 5. 第 5 關挖土注視時間（秒數）</label>
+            <span class="text-xs font-bold text-slate-600">輸入 1 至 30 秒（預設 5 秒，不停注視全畫面農田完成）</span>
+          </div>
+          <div class="flex items-center gap-1.5 shrink-0">
+            <input id="level5GazeSecondsInput" type="number" min="1" max="30" step="0.5" value="5"
+              class="w-24 px-3 py-2 rounded-xl border-2 border-orange-400 bg-white text-center font-black text-xl text-orange-900 focus:outline-none focus:ring-4 focus:ring-orange-300" />
+            <span class="font-black text-slate-700">秒</span>
+          </div>
+        </div>
+
+        <!-- 設定 6：背景顏色設定（保留原有預設漸層 + 快捷色塊 + 自訂調色盤） -->
+        <div class="p-4 rounded-2xl bg-purple-50 border-2 border-purple-200 space-y-3">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <label class="block font-black text-lg text-slate-800">🎨 6. 背景顏色設定</label>
+            <button type="button" id="defaultBgBtn"
+              class="px-3.5 py-2 rounded-xl font-black text-sm border-2 cursor-pointer transition flex items-center gap-1.5">
+              <span>🌿</span>
+              <span>預設背景（保留原漸層）</span>
+            </button>
+          </div>
+
+          <!-- 常用無障礙／視覺輔助背景色塊 -->
+          <div class="grid grid-cols-3 sm:grid-cols-6 gap-2">
+            <button type="button" data-bg-color="#000000" class="bg-swatch-btn py-2 px-1.5 rounded-xl border-2 font-bold text-xs flex flex-col items-center gap-1 cursor-pointer transition bg-white">
+              <span class="w-7 h-7 rounded-full border border-slate-400 block" style="background-color: #000000;"></span>
+              <span class="text-slate-800">純黑</span>
+            </button>
+            <button type="button" data-bg-color="#0F172A" class="bg-swatch-btn py-2 px-1.5 rounded-xl border-2 font-bold text-xs flex flex-col items-center gap-1 cursor-pointer transition bg-white">
+              <span class="w-7 h-7 rounded-full border border-slate-400 block" style="background-color: #0F172A;"></span>
+              <span class="text-slate-800">深藍</span>
+            </button>
+            <button type="button" data-bg-color="#FFFFFF" class="bg-swatch-btn py-2 px-1.5 rounded-xl border-2 font-bold text-xs flex flex-col items-center gap-1 cursor-pointer transition bg-white">
+              <span class="w-7 h-7 rounded-full border border-slate-400 block" style="background-color: #FFFFFF;"></span>
+              <span class="text-slate-800">純白</span>
+            </button>
+            <button type="button" data-bg-color="#FEF9C3" class="bg-swatch-btn py-2 px-1.5 rounded-xl border-2 font-bold text-xs flex flex-col items-center gap-1 cursor-pointer transition bg-white">
+              <span class="w-7 h-7 rounded-full border border-slate-400 block" style="background-color: #FEF9C3;"></span>
+              <span class="text-slate-800">護眼米黃</span>
+            </button>
+            <button type="button" data-bg-color="#E0F2FE" class="bg-swatch-btn py-2 px-1.5 rounded-xl border-2 font-bold text-xs flex flex-col items-center gap-1 cursor-pointer transition bg-white">
+              <span class="w-7 h-7 rounded-full border border-slate-400 block" style="background-color: #E0F2FE;"></span>
+              <span class="text-slate-800">柔和淺藍</span>
+            </button>
+            <button type="button" data-bg-color="#DCFCE7" class="bg-swatch-btn py-2 px-1.5 rounded-xl border-2 font-bold text-xs flex flex-col items-center gap-1 cursor-pointer transition bg-white">
+              <span class="w-7 h-7 rounded-full border border-slate-400 block" style="background-color: #DCFCE7;"></span>
+              <span class="text-slate-800">柔和淺綠</span>
+            </button>
+          </div>
+
+          <!-- 自訂調色盤與色碼顯示 -->
+          <div class="flex items-center justify-between gap-3 pt-1 border-t border-purple-200/80">
+            <label for="customBgColorPicker" class="text-sm font-black text-slate-700 cursor-pointer">
+              🖌️ 自訂任何背景顏色：
+            </label>
+            <div class="flex items-center gap-2">
+              <input id="customBgColorPicker" type="color" value="#FFFDF5"
+                class="w-12 h-10 p-0.5 rounded-xl border-2 border-purple-400 bg-white cursor-pointer" />
+              <span id="bgColorHexBadge" class="px-3 py-1.5 rounded-xl bg-white border-2 border-purple-200 font-mono font-black text-sm text-slate-800">
+                預設漸層
+              </span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="mt-5 flex justify-end">
+        <button id="saveSettingsBtn" type="button"
+          class="w-full sm:w-auto px-8 py-3 rounded-2xl bg-emerald-600 hover:bg-emerald-500 text-white font-black text-xl shadow-lg cursor-pointer">
+          完成設定
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    /**
+     * ============================================================
+     * 《守株待兔》勤勞的小農夫 - 遊戲狀態與教師設定管理
+     * ============================================================
+     */
+    const DEFAULT_BG_GRADIENT = 'linear-gradient(180deg, #FFFDF5 0%, #F0F7E6 100%)';
+    const STORAGE_KEY = 'shouzhudaitu_teacher_settings_v6';
+    const TOTAL_LEVELS = 5;
+
+    const state = {
+      currentLevel: 0,       // 0: 開始畫面, 1-5: 遊戲關卡, 6: 完成畫面
+      dwellSeconds: 1.5,     // 眼動注視秒數 (0.3 - 10.0)
+      targetPlots: 4,        // 第 4 關鬆土格數 (1 - 8)
+      imageScalePercent: 100,// 圖片大小百分比 (50 - 200)
+      level5GazeSeconds: 5,  // 第 5 關全畫面農田持續注視秒數 (1 - 30)
+      bgMode: 'default',     // 'default' | 'custom'
+      customBgColor: '#FFFDF5',
+      isLocked: false,       // 防止重複觸發鎖定
+      completedPlots: [],
+      currentPromptText: '',
+      availableVoices: [],
+      audioCtx: null,
+      switchIndex: 0
+    };
+
+    const LEVEL_DATA = {
+      1: {
+        displayQuestion: '農夫在田邊看到一棵大樹根，請你找一找大樹根在哪裡？',
+        speechPrompt: '第1關：農夫在田邊看到一棵大樹根，請你找一找大樹根在哪裡？',
+        successSpeech: '做得好！你搵到大樹根喇！'
+      },
+      2: {
+        displayQuestion: '一隻小兔子跑過來了！請注視或點擊小兔子，看看發生什麼事。',
+        speechPrompt: '第2關：一隻小兔子跑過來了！請注視或點擊小兔子，看看發生什麼事。',
+        successSpeech: '哎呀！小兔子撞到樹根暈倒了！'
+      },
+      3: {
+        displayQuestion: '農夫想要努力耕田種菜，應該用哪一件工具呢？',
+        speechPrompt: '第3關：農夫想要努力耕田種菜，應該用哪一件工具呢？',
+        successSpeech: '答啱喇！農夫要用鋤頭努力耕田！',
+        wrongSpeech: '呢個係枕頭，係用嚟瞓覺㗎，再試下搵鋤頭啦！'
+      },
+      4: {
+        displayQuestion: '農夫拿起鋤頭去鬆土，請幫手把泥土塊逐一翻鬆！',
+        speechPrompt: '第4關：農夫拿起鋤頭去鬆土，請幫手把泥土塊逐一翻鬆！'
+      },
+      5: {
+        displayQuestion: '整塊農田就在眼前，請不停注視農田，挖出深色的泥土溝痕和泥塊！',
+        speechPrompt: '第5關：整塊農田就在眼前，請不停注視農田，挖出深色的泥土溝痕和泥塊！',
+        successSpeech: '好叻呀！整塊農田都挖出深深的泥土溝痕同泥塊喇！'
+      },
+      6: {
+        displayQuestion: '🎉 恭喜完成全部五關！做個勤勞的好孩子！',
+        speechPrompt: '恭喜你完成全部五關！做個勤勞的好孩子！'
+      }
+    };
+
+    function clampNumber(value, min, max, fallback) {
+      const num = parseFloat(value);
+      if (Number.isNaN(num)) return fallback;
+      return Math.min(max, Math.max(min, num));
+    }
+
+    /**
+     * 計算 Hex 顏色的相對亮度，判斷是否為深色背景以自動調整文字對比度
+     */
+    function isDarkHexColor(hex) {
+      if (!hex || typeof hex !== 'string') return false;
+      const clean = hex.replace('#', '').trim();
+      if (clean.length !== 6) return false;
+      const r = parseInt(clean.substring(0, 2), 16);
+      const g = parseInt(clean.substring(2, 4), 16);
+      const b = parseInt(clean.substring(4, 6), 16);
+      if ([r, g, b].some(Number.isNaN)) return false;
+      // W3C 感知亮度公式
+      const luminance = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
+      return luminance < 0.45;
+    }
+
+    /**
+     * 套用背景顏色設定並同步更新介面高對比狀態
+     */
+    function applyBackgroundSetting(bgMode, hexColor) {
+      const root = document.documentElement;
+      if (bgMode === 'custom' && hexColor) {
+        state.bgMode = 'custom';
+        state.customBgColor = hexColor.toUpperCase();
+        root.style.setProperty('--stage-bg', state.customBgColor);
+
+        const dark = isDarkHexColor(state.customBgColor);
+        document.body.classList.toggle('dark-bg', dark);
+        root.style.setProperty('--stage-text', dark ? '#fef08a' : '#1e293b');
+      } else {
+        state.bgMode = 'default';
+        root.style.setProperty('--stage-bg', DEFAULT_BG_GRADIENT);
+        document.body.classList.remove('dark-bg');
+        root.style.setProperty('--stage-text', '#1e293b');
+      }
+    }
+
+    /**
+     * 套用圖片縮放比例（50% - 200%）
+     */
+    function applyImageScaleSetting(percentVal) {
+      const clamped = Math.round(clampNumber(percentVal, 50, 200, 100));
+      state.imageScalePercent = clamped;
+      document.documentElement.style.setProperty('--img-scale', String(clamped / 100));
+    }
+
+    /**
+     * 安全讀寫 localStorage
+     */
+    function loadSavedSettings() {
+      try {
+        if (typeof window === 'undefined' || !window.localStorage) return;
+        const raw = window.localStorage.getItem(STORAGE_KEY);
+        if (!raw) return;
+        const saved = JSON.parse(raw);
+        state.dwellSeconds = clampNumber(saved.dwellSeconds, 0.3, 10.0, 1.5);
+        state.targetPlots = Math.round(clampNumber(saved.targetPlots, 1, 8, 4));
+        state.imageScalePercent = Math.round(clampNumber(saved.imageScalePercent, 50, 200, 100));
+        state.level5GazeSeconds = clampNumber(saved.level5GazeSeconds, 1, 30, 5);
+        if (saved.bgMode === 'custom' && typeof saved.customBgColor === 'string') {
+          state.bgMode = 'custom';
+          state.customBgColor = saved.customBgColor;
+        } else {
+          state.bgMode = 'default';
+        }
+      } catch (err) {
+        // 沙盒環境不支援 localStorage 時靜默略過
+      }
+    }
+
+    function saveSettingsToStorage() {
+      try {
+        if (typeof window === 'undefined' || !window.localStorage) return;
+        window.localStorage.setItem(STORAGE_KEY, JSON.stringify({
+          dwellSeconds: state.dwellSeconds,
+          targetPlots: state.targetPlots,
+          imageScalePercent: state.imageScalePercent,
+          level5GazeSeconds: state.level5GazeSeconds,
+          bgMode: state.bgMode,
+          customBgColor: state.customBgColor
+        }));
+      } catch (err) {
+        // 沙盒環境不支援 localStorage 時靜默略過
+      }
+    }
+
+    /**
+     * ============================================================
+     * Web Audio API 合成音效
+     * ============================================================
+     */
+    function initAudioContext() {
+      try {
+        const AudioCtx = window.AudioContext || window.webkitAudioContext;
+        if (!AudioCtx) return;
+        if (!state.audioCtx) {
+          state.audioCtx = new AudioCtx();
+        }
+        if (state.audioCtx.state === 'suspended') {
+          state.audioCtx.resume().catch(() => {});
+        }
+      } catch (err) {}
+    }
+
+    function playTone(freq, duration, type = 'sine', volume = 0.25, delay = 0) {
+      try {
+        if (!state.audioCtx) return;
+        const now = state.audioCtx.currentTime + delay;
+        const osc = state.audioCtx.createOscillator();
+        const gain = state.audioCtx.createGain();
+        osc.type = type;
+        osc.frequency.setValueAtTime(freq, now);
+        gain.gain.setValueAtTime(0.001, now);
+        gain.gain.exponentialRampToValueAtTime(volume, now + 0.02);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + duration);
+        osc.connect(gain);
+        gain.connect(state.audioCtx.destination);
+        osc.start(now);
+        osc.stop(now + duration + 0.03);
+      } catch (err) {}
+    }
+
+    function playSuccessChime() {
+      playTone(523.25, 0.18, 'triangle', 0.25, 0);
+      playTone(659.25, 0.18, 'triangle', 0.25, 0.12);
+      playTone(783.99, 0.35, 'triangle', 0.28, 0.24);
+      playTone(1046.5, 0.45, 'sine', 0.25, 0.36);
+    }
+
+    function playBoingSound() {
+      try {
+        if (!state.audioCtx) return;
+        const now = state.audioCtx.currentTime;
+        const osc = state.audioCtx.createOscillator();
+        const gain = state.audioCtx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(220, now);
+        osc.frequency.exponentialRampToValueAtTime(520, now + 0.15);
+        osc.frequency.exponentialRampToValueAtTime(160, now + 0.38);
+        gain.gain.setValueAtTime(0.3, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.4);
+        osc.connect(gain);
+        gain.connect(state.audioCtx.destination);
+        osc.start(now);
+        osc.stop(now + 0.42);
+      } catch (err) {}
+    }
+
+    function playGentleSnore() {
+      try {
+        if (!state.audioCtx) return;
+        const now = state.audioCtx.currentTime;
+        const osc = state.audioCtx.createOscillator();
+        const gain = state.audioCtx.createGain();
+        osc.type = 'sawtooth';
+        osc.frequency.setValueAtTime(140, now);
+        osc.frequency.linearRampToValueAtTime(100, now + 0.35);
+        gain.gain.setValueAtTime(0.08, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.38);
+        osc.connect(gain);
+        gain.connect(state.audioCtx.destination);
+        osc.start(now);
+        osc.stop(now + 0.4);
+      } catch (err) {}
+    }
+
+    function playSoilPopSound() {
+      playTone(392.0, 0.14, 'sine', 0.22, 0);
+      playTone(523.25, 0.16, 'sine', 0.24, 0.09);
+      playTone(783.99, 0.25, 'triangle', 0.26, 0.18);
+    }
+
+    function playDiggingSound() {
+      playTone(155.0, 0.16, 'triangle', 0.32, 0);
+      playTone(120.0, 0.22, 'sawtooth', 0.16, 0.08);
+      playTone(210.0, 0.18, 'triangle', 0.28, 0.20);
+      playTone(523.25, 0.25, 'sine', 0.22, 0.32);
+    }
+
+    function playFanfare() {
+      playTone(523.25, 0.16, 'triangle', 0.26, 0);
+      playTone(659.25, 0.16, 'triangle', 0.26, 0.14);
+      playTone(783.99, 0.16, 'triangle', 0.26, 0.28);
+      playTone(1046.5, 0.55, 'triangle', 0.3, 0.42);
+    }
+
+    /**
+     * ============================================================
+     * Web Speech API 廣東話自動朗讀（預設 zh-HK，自動回退）
+     * ============================================================
+     */
+    function refreshVoices() {
+      try {
+        if (!('speechSynthesis' in window)) return;
+        state.availableVoices = window.speechSynthesis.getVoices() || [];
+      } catch (err) {}
+    }
+
+    if ('speechSynthesis' in window) {
+      try {
+        refreshVoices();
+        if (typeof window.speechSynthesis.onvoiceschanged !== 'undefined') {
+          window.speechSynthesis.onvoiceschanged = refreshVoices;
+        }
+      } catch (err) {}
+    }
+
+    function pickCantoneseVoice() {
+      if (!state.availableVoices || state.availableVoices.length === 0) return null;
+      let found = state.availableVoices.find(v => v.lang && v.lang.toLowerCase() === 'zh-hk');
+      if (found) return found;
+      found = state.availableVoices.find(v =>
+        (v.lang && v.lang.toLowerCase().includes('hk')) ||
+        (v.name && (v.name.includes('Cantonese') || v.name.includes('Sin-Ji') || v.name.includes('Sinji') || v.name.includes('粵')))
+      );
+      if (found) return found;
+      found = state.availableVoices.find(v => v.lang && (v.lang.toLowerCase().includes('tw') || v.lang.toLowerCase().includes('cn')));
+      if (found) return found;
+      return state.availableVoices.find(v => v.lang && v.lang.toLowerCase().startsWith('zh')) || null;
+    }
+
+    function unlockSpeechAndAudio() {
+      initAudioContext();
+      try {
+        if ('speechSynthesis' in window) {
+          refreshVoices();
+          const silentUtter = new SpeechSynthesisUtterance('');
+          silentUtter.volume = 0;
+          window.speechSynthesis.speak(silentUtter);
+        }
+      } catch (err) {}
+    }
+
+    function speakText(text, onEndCallback = null) {
+      let callbackFired = false;
+      const safeFinish = () => {
+        if (callbackFired) return;
+        callbackFired = true;
+        const replayBtn = document.getElementById('replayVoiceBtn');
+        if (replayBtn) replayBtn.classList.remove('speaking-active');
+        if (onEndCallback) onEndCallback();
+      };
+
+      if (!text || !('speechSynthesis' in window)) {
+        if (onEndCallback) setTimeout(safeFinish, 650);
+        return;
+      }
+
+      const fallbackMs = Math.max(2200, Math.min(5500, text.length * 250));
+      const fallbackTimer = setTimeout(safeFinish, fallbackMs);
+
+      try {
+        window.speechSynthesis.cancel();
+        const utter = new SpeechSynthesisUtterance(text);
+        const bestVoice = pickCantoneseVoice();
+        if (bestVoice) {
+          utter.voice = bestVoice;
+          utter.lang = bestVoice.lang;
+        } else {
+          utter.lang = 'zh-HK';
+        }
+
+        utter.rate = 0.85;
+        utter.pitch = 1.05;
+        utter.volume = 1.0;
+
+        const replayBtn = document.getElementById('replayVoiceBtn');
+        utter.onstart = () => {
+          if (replayBtn) replayBtn.classList.add('speaking-active');
+        };
+        utter.onend = () => {
+          clearTimeout(fallbackTimer);
+          safeFinish();
+        };
+        utter.onerror = () => {
+          clearTimeout(fallbackTimer);
+          safeFinish();
+        };
+
+        setTimeout(() => {
+          try {
+            window.speechSynthesis.speak(utter);
+          } catch (e) {
+            clearTimeout(fallbackTimer);
+            safeFinish();
+          }
+        }, 40);
+      } catch (err) {
+        clearTimeout(fallbackTimer);
+        safeFinish();
+      }
+    }
+
+    /**
+     * ============================================================
+     * 多模態無障礙互動綁定（滑鼠／iPad 一按即發 + 眼動儀注視環 + 拍掣）
+     * ============================================================
+     */
+    let activeDwellTimer = null;
+    let activeDwellStart = 0;
+    let activeDwellTarget = null;
+    let level5CleanupFn = null;
+
+    function clearDwell() {
+      if (activeDwellTimer) {
+        cancelAnimationFrame(activeDwellTimer);
+        activeDwellTimer = null;
+      }
+      if (activeDwellTarget) {
+        const ring = activeDwellTarget.querySelector('.dwell-ring-overlay');
+        if (ring) ring.remove();
+        activeDwellTarget = null;
+      }
+      if (level5CleanupFn) {
+        level5CleanupFn();
+        level5CleanupFn = null;
+      }
+    }
+
+    function bindAccessibleInteraction(element, onTrigger) {
+      if (!element) return;
+      element.setAttribute('tabindex', '0');
+
+      // 滑鼠與 iPad 觸控：立即觸發
+      element.addEventListener('click', (e) => {
+        e.preventDefault();
+        clearDwell();
+        initAudioContext();
+        onTrigger();
+      });
+
+      // 眼動儀注視停留：hover 啟動平滑圓環倒數
+      element.addEventListener('pointerenter', (e) => {
+        if (e.pointerType === 'touch') return;
+        const settingsModal = document.getElementById('settings-modal');
+        if (settingsModal && settingsModal.classList.contains('open')) return;
+
+        clearDwell();
+        activeDwellTarget = element;
+        activeDwellStart = performance.now();
+        const durationMs = state.dwellSeconds * 1000;
+
+        const overlay = document.createElement('div');
+        overlay.className = 'dwell-ring-overlay';
+        overlay.innerHTML = `
+          <svg class="dwell-ring-svg" viewBox="0 0 100 100">
+            <circle class="dwell-ring-bg" cx="50" cy="50" r="45"></circle>
+            <circle class="dwell-ring-progress" cx="50" cy="50" r="45"></circle>
+          </svg>
+        `;
+        element.appendChild(overlay);
+        const progressCircle = overlay.querySelector('.dwell-ring-progress');
+        const circumference = 283;
+
+        function step(now) {
+          if (activeDwellTarget !== element) return;
+          const elapsed = now - activeDwellStart;
+          const ratio = Math.min(elapsed / durationMs, 1);
+          progressCircle.style.strokeDashoffset = String(circumference * (1 - ratio));
+
+          if (ratio >= 1) {
+            clearDwell();
+            initAudioContext();
+            onTrigger();
+          } else {
+            activeDwellTimer = requestAnimationFrame(step);
+          }
+        }
+        activeDwellTimer = requestAnimationFrame(step);
+      });
+
+      element.addEventListener('pointerleave', () => {
+        if (activeDwellTarget === element) {
+          clearDwell();
+        }
+      });
+    }
+
+    // 拍掣（Space / Enter / Tab）支援
+    document.addEventListener('keydown', (e) => {
+      const settingsModal = document.getElementById('settings-modal');
+      if (settingsModal && settingsModal.classList.contains('open')) return;
+
+      const targets = Array.from(document.querySelectorAll('#levelContainer .gaze-target, #startScreen #startGameBtn'))
+        .filter(el => el.offsetParent !== null && !el.disabled);
+
+      if (targets.length === 0) return;
+
+      if (e.key === 'Tab') {
+        e.preventDefault();
+        targets.forEach(t => t.classList.remove('switch-focus'));
+        state.switchIndex = (state.switchIndex + 1) % targets.length;
+        targets[state.switchIndex].classList.add('switch-focus');
+        targets[state.switchIndex].focus();
+      } else if (e.key === ' ' || e.key === 'Enter') {
+        const focused = document.activeElement;
+        if (focused && targets.includes(focused)) {
+          e.preventDefault();
+          focused.click();
+        } else if (targets.length > 0) {
+          e.preventDefault();
+          targets[0].click();
+        }
+      }
+    });
+
+    /**
+     * ============================================================
+     * 視覺回饋訊息框
+     * ============================================================
+     */
+    let feedbackTimeout = null;
+    function showFeedback(message, type = 'success', duration = 2600) {
+      const banner = document.getElementById('feedbackBanner');
+      const textEl = document.getElementById('feedbackText');
+      if (!banner || !textEl) return;
+      if (feedbackTimeout) clearTimeout(feedbackTimeout);
+
+      banner.classList.remove('bg-emerald-600', 'border-emerald-300', 'text-white', 'bg-amber-400', 'border-amber-700', 'text-slate-950');
+      if (type === 'success') {
+        banner.classList.add('bg-emerald-600', 'border-emerald-300', 'text-white');
+      } else {
+        banner.classList.add('bg-amber-400', 'border-amber-700', 'text-slate-950');
+      }
+
+      textEl.textContent = message;
+      banner.style.display = 'block';
+      feedbackTimeout = setTimeout(() => {
+        banner.style.display = 'none';
+      }, duration);
+    }
+
+    /**
+     * ============================================================
+     * 關卡渲染與流程控制
+     * ============================================================
+     */
+    function updateHeader(levelNum) {
+      const header = document.getElementById('gameHeader');
+      const badge = document.getElementById('levelBadge');
+      const questionEl = document.getElementById('questionText');
+      const dotsEl = document.getElementById('progressDots');
+
+      header.style.display = 'flex';
+      badge.textContent = levelNum <= TOTAL_LEVELS ? `第 ${levelNum} / ${TOTAL_LEVELS} 關` : '🎉 過關啦！';
+
+      // 更新進度圓點
+      dotsEl.innerHTML = '';
+      for (let i = 1; i <= TOTAL_LEVELS; i++) {
+        const dot = document.createElement('span');
+        const isDone = i < levelNum;
+        const isCurrent = i === levelNum;
+        dot.className = `w-4 h-4 rounded-full border-2 transition-all ${
+          isDone
+            ? 'bg-emerald-500 border-emerald-700'
+            : isCurrent
+              ? 'bg-amber-400 border-amber-700 scale-125'
+              : 'bg-slate-200 border-slate-400'
+        }`;
+        dotsEl.appendChild(dot);
+      }
+
+      const data = LEVEL_DATA[levelNum] || LEVEL_DATA[1];
+      questionEl.textContent = data.displayQuestion;
+      state.currentPromptText = data.speechPrompt;
+    }
+
+    function returnToStartScreen() {
+      clearDwell();
+      state.currentLevel = 0;
+      state.isLocked = false;
+      state.currentPromptText = '';
+
+      document.getElementById('gameHeader').style.display = 'none';
+      const container = document.getElementById('levelContainer');
+      container.style.display = 'none';
+      container.innerHTML = '';
+
+      document.getElementById('startScreen').style.display = 'flex';
+    }
+
+    function loadLevel(levelNum) {
+      clearDwell();
+      state.currentLevel = levelNum;
+      state.isLocked = false;
+      state.switchIndex = 0;
+
+      document.getElementById('startScreen').style.display = 'none';
+      const container = document.getElementById('levelContainer');
+      container.style.display = 'flex';
+      container.innerHTML = '';
+
+      updateHeader(levelNum);
+      speakText(state.currentPromptText);
+
+      if (levelNum === 1) renderLevel1(container);
+      else if (levelNum === 2) renderLevel2(container);
+      else if (levelNum === 3) renderLevel3(container);
+      else if (levelNum === 4) renderLevel4(container);
+      else if (levelNum === 5) renderLevel5(container);
+      else renderVictory(container);
+    }
+
+    function showVictory() {
+      loadLevel(6);
+    }
+
+    /* ---------------- 第 1 關：尋找大樹根 ---------------- */
+    function renderLevel1(container) {
+      container.innerHTML = `
+        <div class="flex flex-col items-center justify-center gap-4 animate-pop">
+          <button id="treeStumpTarget" type="button"
+            class="gaze-target visual-scaler-card rounded-3xl bg-white/95 border-8 border-amber-500 shadow-2xl p-4 sm:p-6 flex flex-col items-center justify-between animate-float">
+            <svg viewBox="0 0 220 200" class="w-full h-4/5">
+              <ellipse cx="110" cy="172" rx="88" ry="20" fill="#4ade80"/>
+              <path d="M52 165 Q64 108 68 68 L152 68 Q156 108 168 165 Q140 154 125 170 Q110 150 95 170 Q80 154 52 165 Z"
+                fill="#92400e" stroke="#451a03" stroke-width="6" stroke-linejoin="round"/>
+              <ellipse cx="110" cy="68" rx="44" ry="16" fill="#fde68a" stroke="#451a03" stroke-width="5"/>
+              <ellipse cx="110" cy="68" rx="25" ry="8" fill="none" stroke="#b45309" stroke-width="3"/>
+              <path d="M150 115 Q176 94 184 110 Q168 122 150 115 Z" fill="#22c55e" stroke="#14532d" stroke-width="3"/>
+            </svg>
+            <span class="px-5 py-1.5 rounded-2xl bg-amber-100 text-amber-950 font-black text-xl sm:text-2xl border-2 border-amber-400">
+              🌳 大樹根
+            </span>
+          </button>
+        </div>
+      `;
+
+      bindAccessibleInteraction(document.getElementById('treeStumpTarget'), () => {
+        if (state.isLocked) return;
+        state.isLocked = true;
+        playSuccessChime();
+        showFeedback('🌳 答對了！這就是大樹根！', 'success', 2400);
+        speakText(LEVEL_DATA[1].successSpeech, () => {
+          setTimeout(() => loadLevel(2), 700);
+        });
+      });
+    }
+
+    /* ---------------- 第 2 關：小兔子撞樹 ---------------- */
+    function renderLevel2(container) {
+      container.innerHTML = `
+        <div class="w-full flex flex-wrap items-center justify-center gap-6 sm:gap-12 animate-pop">
+          <!-- 左側：奔跑的小兔子 -->
+          <button id="rabbitTarget" type="button"
+            class="gaze-target visual-scaler-duo rounded-3xl bg-white/95 border-8 border-sky-400 shadow-2xl p-4 sm:p-6 flex flex-col items-center justify-between animate-hop">
+            <div id="rabbitVisual" class="w-full h-4/5 flex items-center justify-center">
+              <svg viewBox="0 0 140 140" class="w-full h-full">
+                <ellipse cx="52" cy="34" rx="11" ry="26" fill="#ffffff" stroke="#475569" stroke-width="3.5"/>
+                <ellipse cx="52" cy="36" rx="5.5" ry="17" fill="#fbcfe8"/>
+                <ellipse cx="88" cy="34" rx="11" ry="26" fill="#ffffff" stroke="#475569" stroke-width="3.5"/>
+                <ellipse cx="88" cy="36" rx="5.5" ry="17" fill="#fbcfe8"/>
+                <circle cx="70" cy="80" r="34" fill="#ffffff" stroke="#475569" stroke-width="3.5"/>
+                <circle cx="58" cy="75" r="4.5" fill="#0f172a"/>
+                <circle cx="82" cy="75" r="4.5" fill="#0f172a"/>
+                <ellipse cx="70" cy="85" rx="6" ry="4" fill="#f472b6"/>
+                <path d="M62 94 Q70 101 78 94" fill="none" stroke="#475569" stroke-width="3.5" stroke-linecap="round"/>
+              </svg>
+            </div>
+            <span id="rabbitLabel" class="px-5 py-1.5 rounded-2xl bg-sky-100 text-sky-950 font-black text-xl sm:text-2xl border-2 border-sky-400">
+              🐇 小兔子
+            </span>
+          </button>
+
+          <!-- 右側：大樹根 -->
+          <div class="visual-scaler-duo rounded-3xl bg-white/90 border-8 border-amber-400 shadow-xl p-4 sm:p-6 flex flex-col items-center justify-between">
+            <svg viewBox="0 0 220 200" class="w-full h-4/5">
+              <ellipse cx="110" cy="172" rx="88" ry="20" fill="#4ade80"/>
+              <path d="M52 165 Q64 108 68 68 L152 68 Q156 108 168 165 Q140 154 125 170 Q110 150 95 170 Q80 154 52 165 Z"
+                fill="#92400e" stroke="#451a03" stroke-width="6" stroke-linejoin="round"/>
+              <ellipse cx="110" cy="68" rx="44" ry="16" fill="#fde68a" stroke="#451a03" stroke-width="5"/>
+            </svg>
+            <span class="px-5 py-1.5 rounded-2xl bg-amber-100 text-amber-950 font-black text-xl sm:text-2xl border-2 border-amber-400">
+              🌳 大樹根
+            </span>
+          </div>
+        </div>
+      `;
+
+      bindAccessibleInteraction(document.getElementById('rabbitTarget'), () => {
+        if (state.isLocked) return;
+        state.isLocked = true;
+
+        const card = document.getElementById('rabbitTarget');
+        const visual = document.getElementById('rabbitVisual');
+        const label = document.getElementById('rabbitLabel');
+
+        card.classList.remove('animate-hop');
+        card.classList.add('animate-shake');
+        playBoingSound();
+        setTimeout(() => playGentleSnore(), 380);
+
+        visual.innerHTML = `
+          <svg viewBox="0 0 140 140" class="w-full h-full">
+            <g class="animate-spin-stars" style="transform-origin: 70px 24px;">
+              <text x="42" y="28" font-size="22">⭐</text>
+              <text x="82" y="28" font-size="22">💫</text>
+            </g>
+            <ellipse cx="44" cy="54" rx="22" ry="10" transform="rotate(-25 44 54)" fill="#ffffff" stroke="#475569" stroke-width="3.5"/>
+            <ellipse cx="96" cy="54" rx="22" ry="10" transform="rotate(25 96 54)" fill="#ffffff" stroke="#475569" stroke-width="3.5"/>
+            <circle cx="70" cy="84" r="34" fill="#ffffff" stroke="#475569" stroke-width="3.5"/>
+            <path d="M52 74 L63 83 M63 74 L52 83" stroke="#dc2626" stroke-width="4" stroke-linecap="round"/>
+            <path d="M77 74 L88 83 M88 74 L77 83" stroke="#dc2626" stroke-width="4" stroke-linecap="round"/>
+            <ellipse cx="70" cy="90" rx="6" ry="4" fill="#f472b6"/>
+            <circle cx="70" cy="102" r="5" fill="#991b1b"/>
+          </svg>
+        `;
+        label.textContent = '💫 暈倒了！';
+        label.className = 'px-5 py-1.5 rounded-2xl bg-rose-100 text-rose-900 font-black text-xl sm:text-2xl border-2 border-rose-400';
+
+        showFeedback('💫 哎呀！小兔子撞到樹根暈倒了！', 'success', 2600);
+        speakText(LEVEL_DATA[2].successSpeech, () => {
+          setTimeout(() => loadLevel(3), 800);
+        });
+      });
+    }
+
+    /* ---------------- 第 3 關：選對耕田工具 ---------------- */
+    function renderLevel3(container) {
+      container.innerHTML = `
+        <div class="w-full flex flex-wrap items-center justify-center gap-6 sm:gap-12 animate-pop">
+          <!-- 選項 A：鋤頭（正確） -->
+          <button id="hoeTarget" type="button"
+            class="gaze-target visual-scaler-duo rounded-3xl bg-white/95 border-8 border-emerald-500 shadow-2xl p-4 sm:p-6 flex flex-col items-center justify-between">
+            <svg viewBox="0 0 160 160" class="w-full h-4/5">
+              <line x1="35" y1="130" x2="118" y2="42" stroke="#92400e" stroke-width="12" stroke-linecap="round"/>
+              <path d="M92 26 L136 58 L122 76 L80 42 Z" fill="#64748b" stroke="#1e293b" stroke-width="4" stroke-linejoin="round"/>
+              <path d="M122 76 L136 58 L142 64 L126 82 Z" fill="#cbd5e1"/>
+            </svg>
+            <span class="px-5 py-1.5 rounded-2xl bg-emerald-100 text-emerald-950 font-black text-xl sm:text-2xl border-2 border-emerald-400">
+              ⛏️ 鋤頭
+            </span>
+          </button>
+
+          <!-- 選項 B：枕頭（干擾項） -->
+          <button id="pillowTarget" type="button"
+            class="gaze-target visual-scaler-duo rounded-3xl bg-white/95 border-8 border-indigo-400 shadow-2xl p-4 sm:p-6 flex flex-col items-center justify-between">
+            <svg viewBox="0 0 160 160" class="w-full h-4/5">
+              <path d="M26 52 Q80 62 134 52 Q126 85 134 118 Q80 108 26 118 Q34 85 26 52 Z"
+                fill="#c7d2fe" stroke="#4338ca" stroke-width="5" stroke-linejoin="round"/>
+              <path d="M48 75 Q80 84 112 75" fill="none" stroke="#818cf8" stroke-width="3.5" stroke-linecap="round"/>
+              <text x="108" y="42" font-size="22" fill="#4338ca" font-weight="bold">Zzz</text>
+            </svg>
+            <span class="px-5 py-1.5 rounded-2xl bg-indigo-100 text-indigo-950 font-black text-xl sm:text-2xl border-2 border-indigo-400">
+              🛏️ 枕頭
+            </span>
+          </button>
+        </div>
+      `;
+
+      bindAccessibleInteraction(document.getElementById('hoeTarget'), () => {
+        if (state.isLocked) return;
+        state.isLocked = true;
+        playSuccessChime();
+        showFeedback('⛏️ 答對了！農夫要用鋤頭努力耕田！', 'success', 2500);
+        speakText(LEVEL_DATA[3].successSpeech, () => {
+          setTimeout(() => loadLevel(4), 700);
+        });
+      });
+
+      bindAccessibleInteraction(document.getElementById('pillowTarget'), () => {
+        if (state.isLocked) return;
+        const pillowBtn = document.getElementById('pillowTarget');
+        pillowBtn.classList.remove('animate-shake');
+        void pillowBtn.offsetWidth;
+        pillowBtn.classList.add('animate-shake');
+        playTone(190, 0.25, 'sine', 0.2, 0);
+        showFeedback('🛏️ 這是枕頭，用來睡覺的，再找找鋤頭吧！', 'warn', 2600);
+        speakText(LEVEL_DATA[3].wrongSpeech);
+      });
+    }
+
+    /* ---------------- 第 4 關：勤勞鬆土 ---------------- */
+    function renderLevel4(container) {
+      const total = state.targetPlots;
+      state.completedPlots = new Array(total).fill(false);
+
+      const gridColsClass =
+        total <= 2
+          ? 'grid-cols-2'
+          : total <= 4
+            ? 'grid-cols-2 sm:grid-cols-4'
+            : total <= 6
+              ? 'grid-cols-2 sm:grid-cols-3'
+              : 'grid-cols-2 sm:grid-cols-4';
+
+      let cardsHtml = '';
+      for (let i = 0; i < total; i++) {
+        cardsHtml += `
+          <button id="soilPlot_${i}" type="button"
+            class="gaze-target visual-scaler-plot rounded-3xl bg-amber-100/95 border-8 border-amber-600 shadow-xl p-3 sm:p-4 flex flex-col items-center justify-between">
+            <div id="soilVisual_${i}" class="w-full h-3/4 flex items-center justify-center">
+              <svg viewBox="0 0 140 120" class="w-full h-full">
+                <ellipse cx="70" cy="84" rx="54" ry="24" fill="#92400e" stroke="#451a03" stroke-width="4"/>
+                <circle cx="50" cy="76" r="12" fill="#78350f"/>
+                <circle cx="86" cy="78" r="14" fill="#78350f"/>
+                <circle cx="68" cy="68" r="11" fill="#b45309"/>
+              </svg>
+            </div>
+            <span id="soilLabel_${i}" class="px-3 py-1 rounded-xl bg-amber-200 text-amber-950 font-black text-base sm:text-xl border-2 border-amber-500">
+              泥土塊 ${i + 1}
+            </span>
+          </button>
+        `;
+      }
+
+      container.innerHTML = `
+        <div class="grid ${gridColsClass} gap-4 sm:gap-6 place-items-center animate-pop">
+          ${cardsHtml}
+        </div>
+      `;
+
+      for (let i = 0; i < total; i++) {
+        const plotBtn = document.getElementById(`soilPlot_${i}`);
+        bindAccessibleInteraction(plotBtn, () => {
+          if (state.isLocked || state.completedPlots[i]) return;
+          state.completedPlots[i] = true;
+          playSoilPopSound();
+
+          plotBtn.classList.remove('bg-amber-100/95', 'border-amber-600');
+          plotBtn.classList.add('bg-emerald-100/95', 'border-emerald-500');
+
+          document.getElementById(`soilVisual_${i}`).innerHTML = `
+            <svg viewBox="0 0 140 120" class="w-full h-full animate-pop">
+              <ellipse cx="70" cy="90" rx="54" ry="20" fill="#78350f" stroke="#451a03" stroke-width="4"/>
+              <path d="M70 84 L70 46" stroke="#16a34a" stroke-width="6" stroke-linecap="round"/>
+              <path d="M70 58 Q46 42 42 58 Q56 68 70 58 Z" fill="#22c55e" stroke="#14532d" stroke-width="3"/>
+              <path d="M70 52 Q94 36 98 52 Q84 62 70 52 Z" fill="#4ade80" stroke="#14532d" stroke-width="3"/>
+            </svg>
+          `;
+          const label = document.getElementById(`soilLabel_${i}`);
+          label.textContent = '🌱 已翻鬆！';
+          label.className = 'px-3 py-1 rounded-xl bg-emerald-200 text-emerald-950 font-black text-base sm:text-xl border-2 border-emerald-500';
+
+          const doneCount = state.completedPlots.filter(Boolean).length;
+          if (doneCount >= total) {
+            state.isLocked = true;
+            playSuccessChime();
+            showFeedback('🌱 太棒了！全部泥土都翻鬆了！', 'success', 2500);
+            speakText('全部泥土都翻鬆喇，真係勤勞！跟住去第5關挖農田啦！', () => {
+              setTimeout(() => loadLevel(5), 800);
+            });
+          } else {
+            showFeedback(`🌱 好叻！已經翻鬆 ${doneCount} / ${total} 塊泥土！`, 'success', 1600);
+            speakText(`鬆好第${doneCount}塊泥土喇！`);
+          }
+        });
+      }
+    }
+
+    /* ---------------- 第 5 關：全畫面農田挖土（不停注視出現深色挖土溝痕與翻起的泥塊） ---------------- */
+    function renderLevel5(container) {
+      // 讓第 5 關農田鋪滿整個遊戲主舞台（移除外圍留白與 max-w 限制）
+      const gameStage = document.getElementById('gameStage');
+      gameStage.classList.remove('p-4');
+      container.classList.remove('max-w-6xl');
+
+      container.innerHTML = `
+        <div id="fullFarmlandWrapper" class="relative w-full h-full overflow-hidden select-none">
+          <canvas id="farmlandCanvas"></canvas>
+
+          <!-- 頂部提示膠囊 -->
+          <div id="farmlandHintPill" class="absolute top-3 left-1/2 -translate-x-1/2 px-5 py-2 rounded-full bg-amber-950/85 text-amber-100 border-2 border-amber-400 font-black text-base sm:text-xl shadow-lg pointer-events-none whitespace-nowrap">
+            👀 不停注視農田任何位置，挖出深色溝痕與泥塊！
+          </div>
+
+          <!-- 底部挖土注視進度條 -->
+          <div class="absolute bottom-4 left-1/2 -translate-x-1/2 w-[90%] max-w-2xl bg-amber-950/90 border-4 border-amber-400 rounded-3xl px-5 py-3 shadow-2xl pointer-events-none">
+            <div class="flex items-center justify-between text-amber-100 font-black text-base sm:text-xl mb-1.5">
+              <span>⛏️ 挖土進度</span>
+              <span id="digProgressLabel">0%（還需 ${state.level5GazeSeconds.toFixed(1)} 秒）</span>
+            </div>
+            <div class="w-full h-5 bg-amber-900 rounded-full overflow-hidden border-2 border-amber-600">
+              <div id="digProgressBar" class="h-full bg-gradient-to-r from-amber-400 via-yellow-300 to-emerald-400 transition-all duration-100" style="width: 0%;"></div>
+            </div>
+          </div>
+        </div>
+      `;
+
+      const wrapper = document.getElementById('fullFarmlandWrapper');
+      const canvas = document.getElementById('farmlandCanvas');
+      const ctx = canvas.getContext('2d');
+      const progressBar = document.getElementById('digProgressBar');
+      const progressLabel = document.getElementById('digProgressLabel');
+      const hintPill = document.getElementById('farmlandHintPill');
+
+      // 儲存已挖出的溝痕與泥塊（使用正規化座標 0~1，視窗縮放時不遺失）
+      const furrows = [];
+      const clods = [];
+      const baseTextureDots = Array.from({ length: 140 }, (_, i) => ({
+        nx: ((i * 73) % 100) / 100,
+        ny: ((i * 41 + 19) % 100) / 100,
+        r: 2.5 + (i % 4),
+        shade: i % 2 === 0 ? '#b45309' : '#92400e'
+      }));
+
+      let accumulatedMs = 0;
+      let isGazing = false;
+      let isPointerDown = false;
+      let gazeNx = 0.5;
+      let gazeNy = 0.5;
+      let lastFrameTime = performance.now();
+      let lastDigSpawnTime = 0;
+      let lastSoundTime = 0;
+      let animFrameId = null;
+
+      function resizeCanvas() {
+        const rect = wrapper.getBoundingClientRect();
+        const dpr = window.devicePixelRatio || 1;
+        canvas.width = Math.max(1, Math.floor(rect.width * dpr));
+        canvas.height = Math.max(1, Math.floor(rect.height * dpr));
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        drawScene();
+      }
+
+      // 在指定正規化座標 (nx, ny) 新增深色挖土溝痕與翻起的泥塊
+      function addDigMark(nx, ny, prevNx = null, prevNy = null) {
+        const scale = Math.max(0.6, state.imageScalePercent / 100);
+        const angle = (prevNx !== null && prevNy !== null && (Math.abs(nx - prevNx) > 0.002 || Math.abs(ny - prevNy) > 0.002))
+          ? Math.atan2(ny - prevNy, nx - prevNx)
+          : (Math.random() - 0.5) * 0.45;
+
+        furrows.push({
+          nx,
+          ny,
+          angle,
+          len: (0.09 + Math.random() * 0.06) * scale,
+          thick: 18 * scale
+        });
+
+        // 每次挖土同時翻起 3 至 4 塊深淺交錯的泥塊
+        const clodCount = 3 + Math.floor(Math.random() * 2);
+        for (let i = 0; i < clodCount; i++) {
+          const offsetAngle = Math.random() * Math.PI * 2;
+          const dist = 0.025 + Math.random() * 0.045;
+          clods.push({
+            nx: Math.min(0.97, Math.max(0.03, nx + Math.cos(offsetAngle) * dist)),
+            ny: Math.min(0.95, Math.max(0.05, ny + Math.sin(offsetAngle) * dist)),
+            rx: (8 + Math.random() * 10) * scale,
+            ry: (5 + Math.random() * 7) * scale,
+            rot: Math.random() * Math.PI,
+            color: i % 2 === 0 ? '#5c2407' : '#78350f'
+          });
+        }
+
+        // 限制陣列上限保持流暢
+        if (furrows.length > 260) furrows.shift();
+        if (clods.length > 520) clods.splice(0, 4);
+      }
+
+      function drawScene() {
+        const rect = wrapper.getBoundingClientRect();
+        const w = rect.width;
+        const h = rect.height;
+        if (w <= 0 || h <= 0) return;
+
+        // 1. 鋪滿整個畫面的肥沃黃褐農田底色
+        const soilGrad = ctx.createLinearGradient(0, 0, 0, h);
+        soilGrad.addColorStop(0, '#d97706');
+        soilGrad.addColorStop(0.5, '#c26508');
+        soilGrad.addColorStop(1, '#b45309');
+        ctx.fillStyle = soilGrad;
+        ctx.fillRect(0, 0, w, h);
+
+        // 2. 農田原始平整淺溝線與泥土顆粒
+        ctx.strokeStyle = 'rgba(120, 53, 15, 0.25)';
+        ctx.lineWidth = 3;
+        for (let row = 1; row <= 6; row++) {
+          const y = (h / 7) * row;
+          ctx.beginPath();
+          ctx.moveTo(0, y);
+          ctx.lineTo(w, y);
+          ctx.stroke();
+        }
+
+        baseTextureDots.forEach(dot => {
+          ctx.fillStyle = dot.shade;
+          ctx.beginPath();
+          ctx.arc(dot.nx * w, dot.ny * h, dot.r, 0, Math.PI * 2);
+          ctx.fill();
+        });
+
+        // 3. 四周青草田埂邊框
+        ctx.strokeStyle = '#22c55e';
+        ctx.lineWidth = 14;
+        ctx.strokeRect(7, 7, w - 14, h - 14);
+
+        // 4. 繪製所有深色挖土溝痕
+        furrows.forEach(f => {
+          const cx = f.nx * w;
+          const cy = f.ny * h;
+          const halfLen = (f.len * Math.max(w, h)) * 0.5;
+
+          ctx.save();
+          ctx.translate(cx, cy);
+          ctx.rotate(f.angle);
+
+          // 溝痕外緣隆起土脊
+          ctx.strokeStyle = '#92400e';
+          ctx.lineWidth = f.thick + 10;
+          ctx.lineCap = 'round';
+          ctx.beginPath();
+          ctx.moveTo(-halfLen, 0);
+          ctx.lineTo(halfLen, 0);
+          ctx.stroke();
+
+          // 深色凹陷挖土溝痕主體
+          ctx.strokeStyle = '#3b1502';
+          ctx.lineWidth = f.thick;
+          ctx.beginPath();
+          ctx.moveTo(-halfLen, 0);
+          ctx.lineTo(halfLen, 0);
+          ctx.stroke();
+
+          // 溝底更深層陰影線
+          ctx.strokeStyle = '#1f0a00';
+          ctx.lineWidth = Math.max(4, f.thick * 0.42);
+          ctx.setLineDash([14, 10]);
+          ctx.beginPath();
+          ctx.moveTo(-halfLen * 0.85, 0);
+          ctx.lineTo(halfLen * 0.85, 0);
+          ctx.stroke();
+
+          ctx.restore();
+        });
+
+        // 5. 繪製所有翻起的立體泥塊
+        clods.forEach(c => {
+          const cx = c.nx * w;
+          const cy = c.ny * h;
+          ctx.save();
+          ctx.translate(cx, cy);
+          ctx.rotate(c.rot);
+
+          ctx.fillStyle = c.color;
+          ctx.strokeStyle = '#290e01';
+          ctx.lineWidth = 2.5;
+          ctx.beginPath();
+          ctx.ellipse(0, 0, c.rx, c.ry, 0, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+
+          // 泥塊高光面
+          ctx.fillStyle = 'rgba(217, 119, 6, 0.45)';
+          ctx.beginPath();
+          ctx.ellipse(-c.rx * 0.25, -c.ry * 0.25, c.rx * 0.45, c.ry * 0.35, 0, 0, Math.PI * 2);
+          ctx.fill();
+
+          ctx.restore();
+        });
+
+        // 6. 顯示當前注視點鋤頭光圈提示（進行中時）
+        if (isGazing && !state.isLocked) {
+          const gx = gazeNx * w;
+          const gy = gazeNy * h;
+          ctx.save();
+          ctx.strokeStyle = '#facc15';
+          ctx.lineWidth = 5;
+          ctx.beginPath();
+          ctx.arc(gx, gy, 34, 0, Math.PI * 2);
+          ctx.stroke();
+
+          ctx.fillStyle = 'rgba(250, 204, 21, 0.22)';
+          ctx.beginPath();
+          ctx.arc(gx, gy, 34, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.restore();
+        }
+      }
+
+      function updateGazePosition(clientX, clientY) {
+        const rect = wrapper.getBoundingClientRect();
+        if (rect.width <= 0 || rect.height <= 0) return;
+        const nextNx = Math.min(0.96, Math.max(0.04, (clientX - rect.left) / rect.width));
+        const nextNy = Math.min(0.92, Math.max(0.08, (clientY - rect.top) / rect.height));
+
+        const movedDist = Math.hypot(nextNx - gazeNx, nextNy - gazeNy);
+        if (movedDist > 0.025 && !state.isLocked) {
+          addDigMark(nextNx, nextNy, gazeNx, gazeNy);
+          const now = performance.now();
+          if (now - lastSoundTime > 520) {
+            initAudioContext();
+            playTone(145 + Math.random() * 40, 0.12, 'triangle', 0.2, 0);
+            lastSoundTime = now;
+          }
+        }
+        gazeNx = nextNx;
+        gazeNy = nextNy;
+      }
+
+      function completeLevel5() {
+        if (state.isLocked) return;
+        state.isLocked = true;
+
+        // 補滿整塊田的深色溝痕與泥塊作為視覺高潮
+        for (let r = 0.16; r <= 0.84; r += 0.17) {
+          for (let c = 0.12; c <= 0.88; c += 0.15) {
+            addDigMark(c + (Math.random() - 0.5) * 0.04, r + (Math.random() - 0.5) * 0.03);
+          }
+        }
+        drawScene();
+
+        progressBar.style.width = '100%';
+        progressLabel.textContent = '100%（全部挖好啦！）';
+        hintPill.textContent = '✨ 整塊農田都挖出深深的泥土溝痕與泥塊了！';
+
+        playDiggingSound();
+        showFeedback('⛏️ 太棒了！整塊農田都挖出深色泥土痕跡了！', 'success', 2800);
+        speakText(LEVEL_DATA[5].successSpeech, () => {
+          setTimeout(() => showVictory(), 1200);
+        });
+      }
+
+      function loop(now) {
+        const dt = Math.min(100, now - lastFrameTime);
+        lastFrameTime = now;
+
+        const settingsModal = document.getElementById('settings-modal');
+        const modalOpen = settingsModal && settingsModal.classList.contains('open');
+
+        if (!state.isLocked && !modalOpen && (isGazing || isPointerDown)) {
+          accumulatedMs += dt;
+          const targetMs = Math.max(1000, state.level5GazeSeconds * 1000);
+          const ratio = Math.min(1, accumulatedMs / targetMs);
+          const pct = Math.round(ratio * 100);
+          const remainSec = Math.max(0, (targetMs - accumulatedMs) / 1000);
+
+          progressBar.style.width = `${pct}%`;
+          progressLabel.textContent = `${pct}%（還需 ${remainSec.toFixed(1)} 秒）`;
+
+          // 持續注視同一區域時，每 140ms 自動在注視點周圍挖出新溝痕與翻起泥塊
+          if (now - lastDigSpawnTime > 140) {
+            const jitterX = Math.min(0.95, Math.max(0.05, gazeNx + (Math.random() - 0.5) * 0.14));
+            const jitterY = Math.min(0.90, Math.max(0.10, gazeNy + (Math.random() - 0.5) * 0.14));
+            addDigMark(jitterX, jitterY);
+            lastDigSpawnTime = now;
+          }
+
+          if (now - lastSoundTime > 650) {
+            initAudioContext();
+            playTone(135 + Math.random() * 45, 0.13, 'triangle', 0.2, 0);
+            lastSoundTime = now;
+          }
+
+          if (ratio >= 1) {
+            completeLevel5();
+          }
+        }
+
+        drawScene();
+        animFrameId = requestAnimationFrame(loop);
+      }
+
+      // 眼動儀／滑鼠移動與進入事件
+      const onPointerEnter = (e) => {
+        if (e.pointerType !== 'touch') {
+          isGazing = true;
+          updateGazePosition(e.clientX, e.clientY);
+        }
+      };
+
+      const onPointerMove = (e) => {
+        if (e.pointerType === 'touch') {
+          if (isPointerDown) {
+            updateGazePosition(e.clientX, e.clientY);
+          }
+        } else {
+          isGazing = true;
+          updateGazePosition(e.clientX, e.clientY);
+        }
+      };
+
+      const onPointerLeave = (e) => {
+        if (e.pointerType !== 'touch') {
+          isGazing = false;
+        }
+      };
+
+      // iPad 觸控或滑鼠按住拖曳挖土
+      const onPointerDown = (e) => {
+        initAudioContext();
+        isPointerDown = true;
+        isGazing = true;
+        updateGazePosition(e.clientX, e.clientY);
+        if (!state.isLocked) {
+          addDigMark(gazeNx, gazeNy);
+          accumulatedMs += 250;
+        }
+      };
+
+      const onPointerUp = () => {
+        isPointerDown = false;
+      };
+
+      // 拍掣（Space / Enter）支援
+      const onKeyDown = (e) => {
+        const settingsModal = document.getElementById('settings-modal');
+        if (settingsModal && settingsModal.classList.contains('open')) return;
+        if ((e.key === ' ' || e.key === 'Enter') && !state.isLocked) {
+          e.preventDefault();
+          initAudioContext();
+          const rx = 0.15 + Math.random() * 0.7;
+          const ry = 0.18 + Math.random() * 0.64;
+          gazeNx = rx;
+          gazeNy = ry;
+          addDigMark(rx, ry);
+          addDigMark(Math.min(0.9, rx + 0.08), ry);
+          playTone(150, 0.14, 'triangle', 0.24, 0);
+          accumulatedMs += Math.max(600, (state.level5GazeSeconds * 1000) / 4);
+        }
+      };
+
+      wrapper.addEventListener('pointerenter', onPointerEnter);
+      wrapper.addEventListener('pointermove', onPointerMove);
+      wrapper.addEventListener('pointerleave', onPointerLeave);
+      wrapper.addEventListener('pointerdown', onPointerDown);
+      window.addEventListener('pointerup', onPointerUp);
+      window.addEventListener('resize', resizeCanvas);
+      document.addEventListener('keydown', onKeyDown);
+
+      resizeCanvas();
+      animFrameId = requestAnimationFrame(loop);
+
+      // 離開第 5 關時恢復舞台樣式並清理監聽器
+      level5CleanupFn = () => {
+        if (animFrameId) cancelAnimationFrame(animFrameId);
+        window.removeEventListener('pointerup', onPointerUp);
+        window.removeEventListener('resize', resizeCanvas);
+        document.removeEventListener('keydown', onKeyDown);
+        gameStage.classList.add('p-4');
+        container.classList.add('max-w-6xl');
+      };
+    }
+
+    /* ---------------- 過關慶祝畫面 ---------------- */
+    function renderVictory(container) {
+      playFanfare();
+      container.innerHTML = `
+        <div class="w-full max-w-3xl bg-white/95 rounded-3xl shadow-2xl border-8 border-amber-400 p-8 sm:p-12 text-center flex flex-col items-center gap-6 animate-pop">
+          <!-- 金色獎盃插圖（支援圖片比例縮放） -->
+          <div class="visual-scaler-trophy flex items-center justify-center animate-bounce">
+            <svg viewBox="0 0 180 180" class="w-full h-full">
+              <path d="M45 45 L135 45 L125 100 Q90 128 55 100 Z" fill="#facc15" stroke="#b45309" stroke-width="6" stroke-linejoin="round"/>
+              <path d="M45 55 Q20 55 24 80 Q28 98 52 94" fill="none" stroke="#eab308" stroke-width="7" stroke-linecap="round"/>
+              <path d="M135 55 Q160 55 156 80 Q152 98 128 94" fill="none" stroke="#eab308" stroke-width="7" stroke-linecap="round"/>
+              <rect x="80" y="114" width="20" height="28" fill="#eab308" stroke="#b45309" stroke-width="5"/>
+              <rect x="55" y="142" width="70" height="18" rx="6" fill="#92400e" stroke="#451a03" stroke-width="5"/>
+              <polygon points="90,58 96,74 113,74 99,84 104,100 90,90 76,100 81,84 67,74 84,74" fill="#ffffff"/>
+            </svg>
+          </div>
+          <h2 class="text-3xl sm:text-5xl font-black text-emerald-800">
+            恭喜你完成全部五關！做個勤勞的好孩子！
+          </h2>
+          <p class="text-xl sm:text-2xl font-bold text-slate-700">
+            「一分耕耘，一分收穫！」
+          </p>
+          <button id="playAgainBtn" type="button"
+            class="gaze-target animate-pulse-glow mt-2 px-10 py-5 rounded-3xl bg-emerald-600 hover:bg-emerald-500 text-white font-black text-2xl sm:text-3xl shadow-xl border-4 border-emerald-800">
+            🔄 再玩一次
+          </button>
+        </div>
+      `;
+
+      bindAccessibleInteraction(document.getElementById('playAgainBtn'), () => {
+        loadLevel(1);
+      });
+    }
+
+    /**
+     * ============================================================
+     * 教師設定面板控制與初始化
+     * ============================================================
+     */
+    let previousTargetPlots = 4;
+
+    function syncSettingsUI() {
+      // 1. 關卡按鈕高亮狀態同步
+      document.querySelectorAll('.level-jump-btn').forEach(btn => {
+        const lvl = parseInt(btn.dataset.jumpLevel, 10);
+        const active = state.currentLevel === lvl;
+        btn.className = `level-jump-btn py-2.5 px-2 rounded-xl font-bold border-2 text-center cursor-pointer transition ${
+          active
+            ? 'bg-indigo-600 text-white border-indigo-800 shadow-md ring-2 ring-indigo-300'
+            : 'bg-white text-slate-800 border-indigo-200 hover:bg-indigo-100'
+        }`;
+      });
+
+      // 2. 數字輸入欄位同步
+      document.getElementById('dwellSecondsInput').value = state.dwellSeconds;
+      document.getElementById('targetPlotsInput').value = state.targetPlots;
+      document.getElementById('imageScaleInput').value = state.imageScalePercent;
+      document.getElementById('level5GazeSecondsInput').value = state.level5GazeSeconds;
+
+      // 3. 背景顏色設定按鈕與色碼同步
+      const defaultBgBtn = document.getElementById('defaultBgBtn');
+      const isDefaultBg = state.bgMode === 'default';
+      defaultBgBtn.className = `px-3.5 py-2 rounded-xl font-black text-sm border-2 cursor-pointer transition flex items-center gap-1.5 ${
+        isDefaultBg
+          ? 'bg-emerald-600 text-white border-emerald-800 shadow-md'
+          : 'bg-white text-slate-800 border-purple-300 hover:bg-purple-100'
+      }`;
+
+      document.querySelectorAll('.bg-swatch-btn').forEach(btn => {
+        const swatchHex = btn.dataset.bgColor.toUpperCase();
+        const active = !isDefaultBg && state.customBgColor.toUpperCase() === swatchHex;
+        btn.className = `bg-swatch-btn py-2 px-1.5 rounded-xl border-2 font-bold text-xs flex flex-col items-center gap-1 cursor-pointer transition bg-white ${
+          active ? 'border-purple-600 ring-2 ring-purple-400 shadow-md' : 'border-slate-200 hover:border-purple-400'
+        }`;
+      });
+
+      const colorPicker = document.getElementById('customBgColorPicker');
+      const hexBadge = document.getElementById('bgColorHexBadge');
+      if (isDefaultBg) {
+        colorPicker.value = '#FFFDF5';
+        hexBadge.textContent = '預設漸層';
+      } else {
+        colorPicker.value = state.customBgColor;
+        hexBadge.textContent = state.customBgColor;
+      }
+    }
+
+    function openSettingsModal() {
+      clearDwell();
+      previousTargetPlots = state.targetPlots;
+      syncSettingsUI();
+      document.getElementById('settings-modal').classList.add('open');
+    }
+
+    function applyNumericInputs() {
+      const dwellEl = document.getElementById('dwellSecondsInput');
+      const targetEl = document.getElementById('targetPlotsInput');
+      const scaleEl = document.getElementById('imageScaleInput');
+      const level5GazeEl = document.getElementById('level5GazeSecondsInput');
+
+      state.dwellSeconds = clampNumber(dwellEl.value, 0.3, 10.0, 1.5);
+      state.targetPlots = Math.round(clampNumber(targetEl.value, 1, 8, 4));
+      state.level5GazeSeconds = clampNumber(level5GazeEl.value, 1, 30, 5);
+      applyImageScaleSetting(scaleEl.value);
+
+      dwellEl.value = state.dwellSeconds;
+      targetEl.value = state.targetPlots;
+      scaleEl.value = state.imageScalePercent;
+      level5GazeEl.value = state.level5GazeSeconds;
+      saveSettingsToStorage();
+    }
+
+    function closeSettingsModal() {
+      applyNumericInputs();
+      document.getElementById('settings-modal').classList.remove('open');
+
+      if (state.currentLevel === 4 && state.targetPlots !== previousTargetPlots) {
+        const container = document.getElementById('levelContainer');
+        state.isLocked = false;
+        renderLevel4(container);
+      }
+    }
+
+    // 頁面初始化
+    window.addEventListener('DOMContentLoaded', () => {
+      loadSavedSettings();
+      applyImageScaleSetting(state.imageScalePercent);
+      applyBackgroundSetting(state.bgMode, state.customBgColor);
+      syncSettingsUI();
+
+      // 開始遊戲按鈕
+      bindAccessibleInteraction(document.getElementById('startGameBtn'), () => {
+        unlockSpeechAndAudio();
+        loadLevel(1);
+      });
+
+      // 重聽題目按鈕
+      bindAccessibleInteraction(document.getElementById('replayVoiceBtn'), () => {
+        initAudioContext();
+        if (state.currentPromptText) {
+          speakText(state.currentPromptText);
+        }
+      });
+
+      // 開啟／關閉教師設定
+      document.getElementById('openSettingsBtn').addEventListener('click', openSettingsModal);
+      document.getElementById('startSettingsBtn').addEventListener('click', openSettingsModal);
+      document.getElementById('closeSettingsBtn').addEventListener('click', closeSettingsModal);
+      document.getElementById('saveSettingsBtn').addEventListener('click', closeSettingsModal);
+
+      // 點擊半透明遮罩空白處亦可關閉設定
+      document.getElementById('settings-modal').addEventListener('click', (e) => {
+        if (e.target === e.currentTarget) {
+          closeSettingsModal();
+        }
+      });
+
+      // 設定 1：關卡直接跳轉
+      document.querySelectorAll('.level-jump-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const targetLvl = parseInt(btn.dataset.jumpLevel, 10);
+          applyNumericInputs();
+          unlockSpeechAndAudio();
+          document.getElementById('settings-modal').classList.remove('open');
+          loadLevel(targetLvl);
+        });
+      });
+
+      document.getElementById('jumpStartBtn').addEventListener('click', () => {
+        applyNumericInputs();
+        document.getElementById('settings-modal').classList.remove('open');
+        returnToStartScreen();
+      });
+
+      // 設定 2：眼動注視時間輸入框
+      const dwellEl = document.getElementById('dwellSecondsInput');
+      dwellEl.addEventListener('input', () => {
+        const val = parseFloat(dwellEl.value);
+        if (!Number.isNaN(val) && val >= 0.3 && val <= 10.0) {
+          state.dwellSeconds = val;
+          saveSettingsToStorage();
+        }
+      });
+      dwellEl.addEventListener('blur', applyNumericInputs);
+
+      // 設定 3：第 4 關鬆土格數輸入框
+      const targetEl = document.getElementById('targetPlotsInput');
+      targetEl.addEventListener('input', () => {
+        const val = parseInt(targetEl.value, 10);
+        if (!Number.isNaN(val) && val >= 1 && val <= 8) {
+          state.targetPlots = val;
+          saveSettingsToStorage();
+        }
+      });
+      targetEl.addEventListener('blur', applyNumericInputs);
+
+      // 設定 4：圖片大小設定（%）即時預覽
+      const scaleEl = document.getElementById('imageScaleInput');
+      scaleEl.addEventListener('input', () => {
+        const val = parseInt(scaleEl.value, 10);
+        if (!Number.isNaN(val) && val >= 50 && val <= 200) {
+          applyImageScaleSetting(val);
+          saveSettingsToStorage();
+        }
+      });
+      scaleEl.addEventListener('blur', applyNumericInputs);
+
+      // 設定 5：第 5 關挖土注視時間（秒數）
+      const level5GazeEl = document.getElementById('level5GazeSecondsInput');
+      level5GazeEl.addEventListener('input', () => {
+        const val = parseFloat(level5GazeEl.value);
+        if (!Number.isNaN(val) && val >= 1 && val <= 30) {
+          state.level5GazeSeconds = val;
+          saveSettingsToStorage();
+        }
+      });
+      level5GazeEl.addEventListener('blur', applyNumericInputs);
+
+      // 設定 6：背景顏色設定（預設漸層、快捷色塊、自訂調色盤）
+      document.getElementById('defaultBgBtn').addEventListener('click', () => {
+        applyBackgroundSetting('default', DEFAULT_BG_GRADIENT);
+        saveSettingsToStorage();
+        syncSettingsUI();
+      });
+
+      document.querySelectorAll('.bg-swatch-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          applyBackgroundSetting('custom', btn.dataset.bgColor);
+          saveSettingsToStorage();
+          syncSettingsUI();
+        });
+      });
+
+      const colorPicker = document.getElementById('customBgColorPicker');
+      colorPicker.addEventListener('input', (e) => {
+        applyBackgroundSetting('custom', e.target.value);
+        saveSettingsToStorage();
+        syncSettingsUI();
+      });
+    });
+  </script>
+</body>
+</html>
